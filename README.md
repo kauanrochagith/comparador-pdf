@@ -1,6 +1,6 @@
 # Comparador de PDFs
 
-[![Baixar ComparadorPDF.exe](https://img.shields.io/badge/BAIXAR-ComparadorPDF.exe%20(Windows)-2ea44f?style=for-the-badge&logo=windows)](https://github.com/kauanrochagith/comparador-pdf/releases/latest/download/ComparadorPDF.exe)
+[![Baixar ComparadorPDF.exe](https://img.shields.io/badge/BAIXAR-ComparadorPDF.exe%20%28Windows%29-2ea44f?style=for-the-badge&logo=windows)](https://github.com/kauanrochagith/comparador-pdf/releases/latest/download/ComparadorPDF.exe)
 
 **[⬇ Clique aqui para baixar o ComparadorPDF.exe](https://github.com/kauanrochagith/comparador-pdf/releases/latest/download/ComparadorPDF.exe)** (Windows 10/11, ~51 MB, não precisa instalar)
 
