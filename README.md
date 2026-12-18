@@ -1,5 +1,9 @@
 # Comparador de PDFs
 
+[![Baixar ComparadorPDF.exe](https://img.shields.io/badge/BAIXAR-ComparadorPDF.exe%20(Windows)-2ea44f?style=for-the-badge&logo=windows)](https://github.com/kauanrochagith/comparador-pdf/releases/latest/download/ComparadorPDF.exe)
+
+**[⬇ Clique aqui para baixar o ComparadorPDF.exe](https://github.com/kauanrochagith/comparador-pdf/releases/latest/download/ComparadorPDF.exe)** (Windows 10/11, ~51 MB, não precisa instalar)
+
 Aplicativo desktop para Windows (um único `.exe`, sem navegador) que compara dois documentos e
 **sempre devolve 2 arquivos**:
 
@@ -21,8 +25,12 @@ Saídas: **PDF, Word ou Excel** (no Excel, com fórmulas).
 
 ## Download
 
-O executável pronto está na página de [Releases](../../releases). Basta baixar e abrir,
-sem instalar nada.
+1. Clique em **[Baixar ComparadorPDF.exe](https://github.com/kauanrochagith/comparador-pdf/releases/latest/download/ComparadorPDF.exe)**. O download começa direto.
+2. Abra o arquivo baixado (fica na pasta *Downloads*). Não precisa instalar.
+3. Se aparecer **"O Windows protegeu o computador"**, clique em **Mais informações → Executar assim mesmo**
+   (isso acontece porque o programa não tem assinatura digital paga).
+
+Versões anteriores e notas de cada versão: página de [Releases](https://github.com/kauanrochagith/comparador-pdf/releases).
 
 > Em computadores com antivírus corporativo (ex.: WithSecure DataGuard), a gravação em pastas
 > protegidas pode ser bloqueada para programas fora de `C:\Program Files`. Nesse caso o app salva
