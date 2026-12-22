@@ -89,7 +89,7 @@ def gerar_docx(res: Resultado, caminho: str) -> None:
             for cel, txt in zip(cels, (str(n), d.tipo.capitalize(), _paginas(d.paginas_a),
                                        _paginas(d.paginas_b), d.texto_a, d.texto_b)):
                 cel.text = txt
-                _sombrear(cel, FUNDO[d.tipo])
+                _sombrear(cel, FUNDO.get(d.tipo, "DCE6FB"))
         for i, larg in enumerate((Cm(0.9), Cm(2.2), Cm(1.4), Cm(1.4), Cm(5.6), Cm(5.6))):
             for linha in t.rows:
                 linha.cells[i].width = larg
@@ -175,7 +175,7 @@ def gerar_xlsx(res: Resultado, caminho: str) -> None:
         c.alignment = Alignment(horizontal="center", vertical="center")
     for n, d in enumerate(res.diferencas, 1):
         wd.append((n, d.tipo.capitalize(), _paginas(d.paginas_a), _paginas(d.paginas_b), d.texto_a, d.texto_b))
-        preench = PatternFill("solid", fgColor=FUNDO[d.tipo])
+        preench = PatternFill("solid", fgColor=FUNDO.get(d.tipo, "DCE6FB"))
         for c in wd[wd.max_row]:
             c.fill = preench
             c.alignment = Alignment(wrap_text=True, vertical="top")

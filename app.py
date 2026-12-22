@@ -1,4 +1,4 @@
-"""Comparador de PDFs — interface desktop (Tkinter)."""
+"""GoDocs — interface desktop (Tkinter)."""
 from __future__ import annotations
 
 import os
@@ -12,10 +12,17 @@ import corretor
 import dois_arquivos
 import entradas
 import exportadores
+import catalogo_extra  # noqa: F401 — registra as funções novas no catálogo
+import espaco
+import notificacoes
+import recursos
+import ui_desktop
+import ui_ferramentas
 from ui_alocacao import PainelAlocacao
+from ui_inicio import CORES as CORES_INICIO, DESCRICOES, TITULOS, TelaInicial
 from ui_pedidos import PainelPedidos
 
-TITULO = "Comparador de PDFs"
+TITULO = "GoDocs"
 FORMATOS_UI = (("pdf", "PDF"), ("docx", "Word (.docx)"), ("xlsx", "Excel (.xlsx)"))
 FORMATOS = {
     "pdf": ("Arquivo PDF", ".pdf"),
@@ -28,8 +35,10 @@ class App(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
         self.title(TITULO)
-        self.geometry("1040x800")
-        self.minsize(760, 620)
+        self.geometry("1180x840")
+        self.minsize(820, 620)
+        recursos.aplicar_icone(self)
+        self.abertas: list[str] = []
         self.resultado: core.Resultado | None = None
 
         self.var_a = tk.StringVar()
@@ -51,23 +60,307 @@ class App(tk.Tk):
             estilo.theme_use("vista")
         estilo.configure("Grande.TButton", font=("Segoe UI", 10, "bold"), padding=6)
 
+        self._pedir_senhas()
+        import experiencia
+        experiencia.aplicar_aparencia(self)
+        experiencia.aplicar_modulos()
+        experiencia.instalar_registro(self)
         self._montar()
-        # Permite abrir já com dois arquivos: ComparadorPDF.exe a.pdf b.pdf
-        if len(sys.argv) >= 3:
+        # Menu do botão direito: GoDocs.exe --abrir <ferramenta> <arquivo>
+        if "--abrir" in sys.argv and len(sys.argv) > sys.argv.index("--abrir") + 1:
+            k = sys.argv.index("--abrir")
+            chave = sys.argv[k + 1]
+            arquivo = sys.argv[k + 2] if len(sys.argv) > k + 2 else ""
+            try:
+                self.abrir(chave)
+                if arquivo:
+                    self._precarregar(chave, arquivo)
+            except Exception:  # noqa: BLE001 — ferramenta desconhecida: volta à área de trabalho
+                self.abrir("area_trabalho")
+        # Permite abrir já com dois arquivos: GoDocs.exe a.pdf b.pdf
+        elif len(sys.argv) >= 3:
             self.var_a.set(sys.argv[1])
             self.var_b.set(sys.argv[2])
+            self.abrir("comparar")
+        else:
+            self.abrir("area_trabalho")
+        self.bind_all("<F1>", lambda e: self.mostrar_ajuda(self.atual or "area_trabalho"), add="+")
+        self.bind_all("<Escape>", lambda e: self.fechar_popups(), add="+")
+        self.after(2500, self._verificar_notificacoes)
+        self.after(3000, self._instalar_trava)
+        self.after(600, lambda: setattr(self, "soltar", experiencia.ligar_soltar(self)))
+        if experiencia.precisa_assistente():
+            self.after(1500, lambda: experiencia.assistente(self))
+        self.after(8000, lambda: __import__("atualizacao").confirmar_ok())
+        try:   # fecha a tela de abertura do .exe (PyInstaller --splash)
+            if os.environ.get("_PYI_SPLASH_IPC"):
+                import pyi_splash  # type: ignore
+                pyi_splash.close()
+        except Exception:  # noqa: BLE001 — sem tela de abertura (código-fonte ou versão em pasta)
+            pass
+
+    def _precarregar(self, chave: str, arquivo: str) -> None:
+        if chave == "comparar":
+            (self.var_b if self.var_a.get() else self.var_a).set(arquivo)
+        elif chave == "pedidos":
+            self.painel_pedidos.var_b.set(arquivo)
+        elif chave == "alocacao":
+            self.painel_alocacao.var_2.set(arquivo)
+        elif hasattr(self.paginas[chave], "precarregar"):
+            self.paginas[chave].precarregar(arquivo)
+        self.var_status.set(f"Arquivo carregado: {os.path.basename(arquivo)}")
+
+    # ------------------------------------------------------------------ navegação
+    def _montar_navegacao(self) -> None:
+        self.barra_tarefas = ui_desktop.BarraTarefas(self, self)
+        self.barra_tarefas.pack(fill="x", side="bottom")
+        self.barra = tk.Frame(self, bg="#ffffff", highlightthickness=1, highlightbackground="#e5e7eb")
+        self.btn_inicio = ttk.Button(self.barra, text="⌂  Área de trabalho", command=lambda: self.abrir("area_trabalho"))
+        self.btn_inicio.pack(side="left", padx=(10, 4), pady=8)
+        self.btn_todas = ttk.Button(self.barra, text="⊞  Todas as funções", command=lambda: self.abrir("inicio"))
+        self.btn_todas.pack(side="left", padx=(0, 4), pady=8)
+        self.faixa = tk.Frame(self.barra, width=5, height=34, bg="#2563eb")
+        self.faixa.pack(side="left", padx=(8, 8))
+        textos = tk.Frame(self.barra, bg="#ffffff")
+        textos.pack(side="left", fill="x", expand=True)
+        self.lbl_titulo = tk.Label(textos, text="", bg="#ffffff", fg="#111827", font=("Segoe UI", 14, "bold"),
+                                   anchor="w")
+        self.lbl_titulo.pack(fill="x")
+        self.lbl_subtitulo = tk.Label(textos, text="", bg="#ffffff", fg="#6b7280", font=("Segoe UI", 9), anchor="w")
+        self.lbl_subtitulo.pack(fill="x")
+        self.btn_ajuda = ttk.Button(self.barra, text="?  Como usar", style="Grande.TButton",
+                                    command=lambda: self.mostrar_ajuda(self.atual))
+        self.btn_ajuda.pack(side="right", padx=(4, 10))
+        ui_desktop.Dica(self.btn_ajuda, "Explicação detalhada desta função e de cada parte da tela (tecla F1)")
+        self.btn_fav = ttk.Button(self.barra, text="☆", width=3, command=self._favoritar)
+        self.btn_fav.pack(side="right")
+        ui_desktop.Dica(self.btn_fav, lambda: "Tirar da área de trabalho" if self._eh_favorita()
+                        else "Colocar na área de trabalho (favoritos)")
+        self.area = ttk.Frame(self)
+        self.area.pack(fill="both", expand=True)
+        self.area_trabalho = ui_desktop.AreaTrabalho(self.area, self)
+        self.paginas: dict[str, tk.Widget] = {"inicio": TelaInicial(self.area, self.abrir),
+                                              "area_trabalho": self.area_trabalho}
+        self.atual: str | None = None
+        self.menu_iniciar = ui_desktop.MenuIniciar(self, self)
+        self.painel_notif = ui_desktop.PainelNotificacoes(self, self)
+
+    def _eh_favorita(self) -> bool:
+        return bool(self.atual) and espaco.esta_na_area("funcao", self.atual)
+
+    def _favoritar(self) -> None:
+        c = self.atual
+        if not c or c == "area_trabalho":
+            return
+        if self._eh_favorita():
+            for i in espaco.ler()["icones"]:
+                if i["tipo"] == "funcao" and i["alvo"] == c:
+                    espaco.remover_icone(i["id"])
+            self.var_status.set(f"«{TITULOS.get(c, c)}» saiu da área de trabalho.")
+        else:
+            espaco.adicionar_icone("funcao", c, TITULOS.get(c, c), ui_desktop.LINHAS)
+            self.var_status.set(f"«{TITULOS.get(c, c)}» está na sua área de trabalho.")
+        self.btn_fav.configure(text="★" if self._eh_favorita() else "☆")
+        self.area_trabalho.redesenhar()
+
+    def abrir(self, chave: str) -> None:
+        self.fechar_popups()
+        if not self._liberada(chave):
+            return
+        if chave not in self.paginas:
+            self.paginas[chave] = ui_ferramentas.criar_pagina(chave, self.area, self.var_status)
+            try:
+                import recuperacao
+                recuperacao.ligar(chave, self.paginas[chave])
+            except Exception:  # noqa: BLE001
+                pass
+        if self.atual and self.atual in self.paginas:
+            self.paginas[self.atual].pack_forget()
+        self.paginas[chave].pack(fill="both", expand=True)
+        self.atual = chave
+        if chave == "area_trabalho":
+            self.barra.pack_forget()
+            self.title(TITULO)
+            self.var_status.set("Área de trabalho. Dois cliques num ícone para abrir; Iniciar para ver todas as funções.")
+        else:
+            if chave not in self.abertas and chave != "inicio":
+                self.abertas.append(chave)
+            self.barra.pack(fill="x", before=self.area)
+            self.lbl_titulo.configure(text=TITULOS.get(chave, chave))
+            self.lbl_subtitulo.configure(text=DESCRICOES.get(chave, ""))
+            self.faixa.configure(bg=CORES_INICIO.get(chave, "#2563eb"))
+            self.btn_fav.configure(text="★" if self._eh_favorita() else "☆")
+            self.title(f"{TITULOS.get(chave, chave)} — {TITULO}")
+            self.var_status.set("Pronto. Dúvidas? Clique em «? Como usar» (ou tecle F1).")
+            try:
+                espaco.registrar_uso(chave)
+            except OSError:
+                pass
+        self.barra_tarefas.atualizar()
+
+    def _pedir_senhas(self) -> None:
+        """Dados protegidos por senha (e senha não lembrada): pede antes de montar as telas."""
+        import config
+        import cripto
+        trancadas = []
+        for p in dict.fromkeys([config.pasta_dados(), config.pasta_config()]):
+            try:
+                cripto.chave(p)
+            except cripto.PrecisaSenha:
+                trancadas.append(p)
+            except OSError:
+                pass
+        if not trancadas:
+            return
+        import ui_seguranca
+        self.withdraw()
+        for p in trancadas:
+            if not ui_seguranca.pedir_senha(self, p):
+                self.destroy()
+                sys.exit(0)
+        self.deiconify()
+
+    def _instalar_trava(self) -> None:
+        try:
+            import fila
+            if fila.recuperar_interrompidas():
+                self.var_status.set("Tarefas da fila que pararam no meio voltaram para a fila.")
+            fila.garantir()
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            import ui_seguranca
+            if getattr(self, "trava", None) is None:
+                self.trava = ui_seguranca.Trava(self)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _liberada(self, chave: str) -> bool:
+        """Modo «só conferir»: função bloqueada pede a senha."""
+        import acesso
+        import licenca
+        import usuarios
+        if not licenca.permitido(chave):
+            messagebox.showinfo(TITULO, f"{licenca.estado()['texto']}\nPara usar «{TITULOS.get(chave, chave)}», ative a licença em "
+                                "«Licença».", parent=self)
+            return False
+        try:
+            pode = usuarios.permitido(chave)
+        except Exception:  # noqa: BLE001 — pasta de dados fora do ar: não trava o app
+            pode = True
+        if not pode:
+            messagebox.showinfo(TITULO, f"«{TITULOS.get(chave, chave)}» não está liberada para o seu perfil "
+                                f"({usuarios.perfil_atual()}).\nPeça a um administrador em «Usuários e permissões».", parent=self)
+            return False
+        if acesso.permitido(chave):
+            return True
+        from tkinter import simpledialog
+        s = simpledialog.askstring(TITULO, f"«{TITULOS.get(chave, chave)}» está bloqueada pelo modo só conferir.\n"
+                                   "Digite a senha para liberar tudo até fechar o app:", show="•", parent=self)
+        if s and acesso.liberar(s):
+            return True
+        if s:
+            messagebox.showwarning(TITULO, "Senha incorreta.")
+        return False
+
+    def fechar(self, chave: str) -> None:
+        """Fecha a função (some da barra de tarefas). Telas com trabalho não salvo perguntam antes."""
+        pag = self.paginas.get(chave)
+        if pag is not None and hasattr(pag, "pode_fechar") and not pag.pode_fechar():
+            return
+        if chave in self.abertas:
+            self.abertas.remove(chave)
+        if chave not in ("comparar", "pedidos", "alocacao", "inicio", "area_trabalho") and pag is not None:
+            pag.destroy()
+            del self.paginas[chave]
+        if self.atual == chave:
+            self.atual = None
+            self.abrir(self.abertas[-1] if self.abertas else "area_trabalho")
+        else:
+            self.barra_tarefas.atualizar()
+
+    def abrir_arquivo(self, caminho: str) -> None:
+        """Abre um arquivo da área de trabalho: no editor do app quando houver, senão no programa do Windows."""
+        ext = os.path.splitext(caminho)[1].lower()
+        destino = {".docx": "editor_texto", ".txt": "editor_texto", ".xlsx": "planilha", ".csv": "planilha",
+                   ".pptx": "apresentacao", ".pdf": "leitor_pdf"}.get(ext)
+        if destino and destino in TITULOS:
+            self.abrir(destino)
+            pag = self.paginas[destino]
+            if hasattr(pag, "abrir_arquivo"):
+                pag.abrir_arquivo(caminho)
+                return
+        os.startfile(caminho)  # noqa: S606
+
+    # ------------------------------------------------------------------ menu Iniciar e notificações
+    def _posicionar(self, w, lado: str, largura: int) -> None:
+        altura = min(620, self.winfo_height() - self.barra_tarefas.winfo_height() - 30)
+        y = self.winfo_height() - self.barra_tarefas.winfo_height() - altura - 4
+        x = 4 if lado == "esq" else self.winfo_width() - largura - 4
+        w.place(x=x, y=y, width=largura, height=altura)
+        w.lift()
+
+    def abrir_menu_iniciar(self, termo: str = "") -> None:
+        self.painel_notif.place_forget()
+        self._posicionar(self.menu_iniciar, "esq", 560)
+        self.menu_iniciar.mostrar(termo)
+
+    def alternar_menu_iniciar(self) -> None:
+        if self.menu_iniciar.winfo_ismapped():
+            self.fechar_popups()
+        else:
+            self.abrir_menu_iniciar()
+
+    def alternar_notificacoes(self) -> None:
+        if self.painel_notif.winfo_ismapped():
+            self.fechar_popups()
+            return
+        self.menu_iniciar.place_forget()
+        self._posicionar(self.painel_notif, "dir", 400)
+        self.painel_notif.montar()
+
+    def fechar_popups(self) -> None:
+        mostrava = self.menu_iniciar.winfo_ismapped()
+        self.menu_iniciar.place_forget()
+        self.painel_notif.place_forget()
+        if mostrava:
+            self.barra_tarefas.resetar_busca()
+
+    def atualizar_notificacoes(self) -> None:
+        self.barra_tarefas.atualizar_badge(notificacoes.nao_lidas())
+        if self.painel_notif.winfo_ismapped():
+            self.painel_notif.montar()
+
+    def _verificar_notificacoes(self) -> None:
+        def trabalho():
+            try:
+                notificacoes.verificar()
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                self.after(0, self.atualizar_notificacoes)
+            except RuntimeError:
+                pass
+        threading.Thread(target=trabalho, daemon=True).start()
+        self.after(notificacoes.preferencias()["intervalo_min"] * 60_000, self._verificar_notificacoes)
+
+    def mostrar_ajuda(self, chave: str | None, abrir_tela: bool = False) -> None:
+        import ajuda
+        chave = chave or "area_trabalho"
+        if abrir_tela and self.atual != chave:
+            self.abrir(chave)
+        self.fechar_popups()
+        ajuda.abrir(self, chave, TITULOS.get(chave, chave), DESCRICOES.get(chave, ""), self.paginas.get(chave))
 
     # ------------------------------------------------------------------ layout
     def _montar(self) -> None:
-        ttk.Label(self, textvariable=self.var_status, relief="sunken", padding=(8, 3)).pack(fill="x", side="bottom")
-        abas = ttk.Notebook(self)
-        abas.pack(fill="both", expand=True, padx=6, pady=6)
-        self.painel_pedidos = PainelPedidos(abas, self.var_status)
-        abas.add(self.painel_pedidos, text="  Pedidos e notas (itens, valores)  ")
-        self.painel_alocacao = PainelAlocacao(abas, self.var_status)
-        abas.add(self.painel_alocacao, text="  Alocação (pessoas × tópicos)  ")
-        pai = ttk.Frame(abas)
-        abas.add(pai, text="  Documentos (texto)  ")
+        self._montar_navegacao()
+        ttk.Label(self, textvariable=self.var_status, relief="sunken", padding=(8, 3)).pack(
+            fill="x", side="bottom", before=self.area)
+        self.painel_pedidos = PainelPedidos(self.area, self.var_status)
+        self.painel_alocacao = PainelAlocacao(self.area, self.var_status)
+        pai = ttk.Frame(self.area)
+        self.paginas.update({"pedidos": self.painel_pedidos, "alocacao": self.painel_alocacao, "comparar": pai})
         topo = ttk.Frame(pai, padding=12)
         topo.pack(fill="x")
         topo.columnconfigure(1, weight=1)
@@ -125,8 +418,10 @@ class App(tk.Tk):
         self.btn_salvar.pack(side="left")
         self.btn_corrigir = ttk.Button(botoes, text="Só corrigido…", command=self._corrigir)
         self.btn_corrigir.pack(side="left", padx=8)
-        self.progresso = ttk.Progressbar(botoes, mode="indeterminate", length=160)
-        self.progresso.pack(side="right")
+        self.btn_revisar = ttk.Button(botoes, text="Revisar na tela…", command=self._revisar)
+        self.btn_revisar.pack(side="left")
+        ui_desktop.Dica(self.btn_revisar, "Uma diferença de cada vez: aceitar, rejeitar ou comentar, com relatório")
+        self.progresso = ttk.Progressbar(botoes, mode="indeterminate", length=160)   # aparece só trabalhando
 
         self.lbl_resumo = ttk.Label(pai, text="", font=("Segoe UI", 10, "bold"), padding=(12, 0))
         self.lbl_resumo.pack(fill="x")
@@ -151,6 +446,13 @@ class App(tk.Tk):
 
 
     # ------------------------------------------------------------------ ações
+    def _revisar(self) -> None:
+        a, b = self.var_a.get().strip().strip('"'), self.var_b.get().strip().strip('"')
+        self.abrir("revisar")
+        pag = self.paginas.get("revisar")
+        if pag is not None and hasattr(pag, "abrir_par"):
+            pag.abrir_par(a, b, comparar=bool(a and b and os.path.isfile(a) and os.path.isfile(b)))
+
     def _escolher(self, var: tk.StringVar) -> None:
         caminho = filedialog.askopenfilename(title="Escolher arquivo", filetypes=entradas.TIPOS_DIALOGO)
         if caminho:
@@ -163,9 +465,11 @@ class App(tk.Tk):
         self.btn_dois.configure(state="disabled" if sim else "normal")
         if sim:
             self.btn_salvar.configure(state="disabled")
+            self.progresso.pack(side="right")
             self.progresso.start(12)
         else:
             self.progresso.stop()
+            self.progresso.pack_forget()
             self.btn_salvar.configure(state="normal" if self.resultado else "disabled")
 
     def _comparar(self) -> None:
@@ -326,6 +630,9 @@ class App(tk.Tk):
         det = ("Correções: " + ", ".join(f"{n} {t}" for t, n in tipos.items())) if tipos else "Nenhuma correção necessária."
         if self.var_formato.get() == "xlsx":
             det += "\n(Em Excel, o 'corrigido' é a lista de correções aplicadas.)"
+        import historico
+        historico.registrar("Comparar documentos", [self.var_a.get().strip('" '), self.var_b.get().strip('" ')],
+                            det.splitlines()[0], [dif, corr], len(correcoes))
         dois_arquivos.concluir(dif, corr, det, pedidos)
 
     @staticmethod
@@ -357,14 +664,65 @@ class App(tk.Tk):
         dois_arquivos.arquivo_pronto(destino, real, "Arquivo gerado com sucesso!")
 
 
+def _lote_cli(pasta_a: str, pasta_b: str, destino: str) -> str:
+    import lote
+    r = lote.conferir_pastas(pasta_a, pasta_b)
+    lote.gerar_corrigidos(r, os.path.join(os.path.dirname(os.path.abspath(destino)), "Corrigidos"))
+    lote.gerar_excel(r, destino)
+    return lote.resumo_texto(r)
+
+
 def modo_linha_de_comando(args: list[str]) -> int:
-    """ComparadorPDF.exe original.pdf nova.pdf --saida resultado.(pdf|docx|xlsx) [--anotado]"""
+    """GoDocs.exe original.pdf nova.pdf --saida resultado.(pdf|docx|xlsx) [--anotado]"""
+    for fluxo in (sys.stdout, sys.stderr):  # resumos têm "•", "×", aspas curvas: não quebrar no console cp1252
+        try:
+            fluxo.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
     i = args.index("--saida")
     destino = args[i + 1]
+    if "--ferramenta" in args:
+        # GoDocs.exe entrada [entrada2 ...] --ferramenta <nome> --saida <arquivo ou pasta>
+        import ferramentas_pdf as fp
+        nome = args[args.index("--ferramenta") + 1]
+        ents = [x for x in args[:min(i, args.index("--ferramenta"))] if not x.startswith("--")]
+        e = ents[0] if ents else ""
+        acoes = {
+            "juntar": lambda: fp.juntar(ents, destino), "comprimir": lambda: str(fp.comprimir(e, destino)),
+            "ocr": lambda: fp.ocr_pdf(e, destino), "office_pdf": lambda: fp.office_para_pdf(e, destino),
+            "html_pdf": lambda: fp.html_para_pdf(e, destino), "pdf_word": lambda: fp.pdf_para_word(e, destino),
+            "pdf_excel": lambda: fp.pdf_para_excel(e, destino), "pdf_ppt": lambda: fp.pdf_para_powerpoint(e, destino),
+            "pdf_pdfa": lambda: fp.pdf_para_pdfa(e, destino), "pdf_jpg": lambda: str(len(fp.pdf_para_imagens(e, destino))),
+            "imagens_pdf": lambda: fp.imagens_para_pdf(ents, destino, "a4", 0, True),
+            "numeros": lambda: fp.numeros_pagina(e, destino), "marca": lambda: fp.marca_dagua(e, destino, "CONFIDENCIAL"),
+            "reparar": lambda: fp.reparar(e, destino),
+            "cpf": lambda: __import__("dados").validar_documentos(e, destino),
+            "somas": lambda: __import__("dados").conferir_somas(e, destino),
+            "juntar_tabelas": lambda: __import__("dados").juntar_tabelas(ents, destino),
+            "nfe": lambda: __import__("nfe").para_xlsx(__import__("nfe").ler(e), destino),
+            "visual": lambda: __import__("comparacao_visual").comparar(ents[0], ents[1], destino),
+            "lote": lambda: _lote_cli(ents[0], ents[1], destino),
+            "impostos": lambda: __import__("fiscal").conferir_impostos(ents, destino),
+            "fiscais_excel": lambda: __import__("fiscal").documentos_para_excel(ents, destino),
+            "sped": lambda: __import__("fiscal").conferir_sped(ents[0], ents[1], destino),
+            "boletos": lambda: __import__("fiscal").conferir_boletos(ents, destino),
+            "conciliacao": lambda: __import__("conciliacao").conciliar_arquivos(ents[0], ents[1:], destino),
+            "contratos": lambda: __import__("contratos").comparar_contratos(ents[0], ents[1], destino),
+            "lgpd": lambda: __import__("dados").mapa_lgpd(__import__("dados").arquivos_da_pasta(e), destino),
+            "receita": lambda: __import__("receita").consultar_documento(e, destino)[0],
+            "painel": lambda: __import__("painel").exportar(__import__("historico").listar(), destino),
+            "verificar_assinaturas": lambda: "\n".join(f"{s.assinante} | {s.data} | {s.detalhe}" for s in
+                                                       __import__("assinatura_digital").verificar(e)) or "sem assinaturas",
+        }
+        if nome not in acoes:
+            print("Ferramentas: " + ", ".join(acoes))
+            return 2
+        print(acoes[nome]())
+        return 0
     arquivos = [x for x in args[:i] if not x.startswith("--")]
     ext = os.path.splitext(destino)[1].lower()
     if "--alocacao" in args:
-        # ComparadorPDF.exe modelo.pdf informacoes.pdf --alocacao --saida organizado.(pdf|docx|xlsx) [--layout arquivo1|arquivo2|nenhum]
+        # GoDocs.exe modelo.pdf informacoes.pdf --alocacao --saida organizado.(pdf|docx|xlsx) [--layout arquivo1|arquivo2|nenhum]
         import alocacao as al
         import alocacao_export as ax
         conf = al.conferir(arquivos[0], arquivos[1])
@@ -372,7 +730,7 @@ def modo_linha_de_comando(args: list[str]) -> int:
         {".docx": ax.gerar_docx, ".xlsx": ax.gerar_excel}.get(ext, ax.gerar_pdf)(conf, destino, layout)
         return 0
     if "--conferir" in args:
-        # ComparadorPDF.exe referencia.pdf documento.pdf --conferir --saida conferencia.xlsx [--corrigido b_corrigido.pdf] [--precos]
+        # GoDocs.exe referencia.pdf documento.pdf --conferir --saida conferencia.xlsx [--corrigido b_corrigido.pdf] [--precos]
         import pedidos_conferencia as pc
         import pedidos_extracao as px
         conf = pc.conferir(px.extrair(arquivos[0]), px.extrair(arquivos[1]),
@@ -382,7 +740,7 @@ def modo_linha_de_comando(args: list[str]) -> int:
             pc.gerar_corrigido(conf, args[args.index("--corrigido") + 1])
         return 0
     if "--corrigir" in args:
-        # ComparadorPDF.exe a_corrigir.pdf [referencia.pdf] --corrigir --saida saida.pdf [--sem-contas] [--destacar]
+        # GoDocs.exe a_corrigir.pdf [referencia.pdf] --corrigir --saida saida.pdf [--sem-contas] [--destacar]
         ref = entradas.como_pdf(arquivos[1]) if len(arquivos) > 1 else None
         doc, correcoes = corretor.corrigir(entradas.como_pdf(arquivos[0]), ref, "--sem-contas" not in args, "--destacar" in args)
         if ext == ".docx":
@@ -403,12 +761,59 @@ def modo_linha_de_comando(args: list[str]) -> int:
     return 0
 
 
+def _desinstalar_interativo() -> int:
+    import tkinter as tk
+    from tkinter import messagebox
+
+    import instalador
+    r = tk.Tk()
+    r.withdraw()
+    if messagebox.askyesno(TITULO, "Desinstalar o GoDocs deste computador?\n"
+                                   "(Histórico e modelos de fornecedor são mantidos.)"):
+        instalador.desinstalar()
+        messagebox.showinfo(TITULO, "Desinstalado.")
+    r.destroy()
+    return 0
+
+
 if __name__ == "__main__":
+    if {"--desinstalar", "--agendado", "--funcao", "--saida"} & set(sys.argv):
+        try:   # sem janela principal: a tela de abertura sai logo
+            if os.environ.get("_PYI_SPLASH_IPC"):
+                import pyi_splash  # type: ignore
+                pyi_splash.close()
+        except Exception:  # noqa: BLE001 — sem tela de abertura (código-fonte ou versão em pasta)
+            pass
+    if "--desinstalar" in sys.argv:
+        sys.exit(_desinstalar_interativo())
+    if "--agendado" in sys.argv or "--funcao" in sys.argv:
+        import agendamentos
+        try:
+            if "--agendado" in sys.argv:
+                agendamentos.executar(sys.argv[sys.argv.index("--agendado") + 1])
+                sys.exit(0)
+            sys.exit(agendamentos.linha_de_comando(sys.argv[1:]))
+        except Exception as ex:  # noqa: BLE001
+            if sys.stderr:
+                print(f"ERRO: {ex}", file=sys.stderr)
+            sys.exit(1)
     if "--saida" in sys.argv:
-        sys.exit(modo_linha_de_comando(sys.argv[1:]))
+        try:  # em linha de comando, erro vai para a saída (sem janela que trava scripts)
+            sys.exit(modo_linha_de_comando(sys.argv[1:]))
+        except Exception as ex:  # noqa: BLE001
+            if sys.stderr:
+                print(f"ERRO: {ex}", file=sys.stderr)
+            sys.exit(1)
     try:  # texto nítido em telas com escala (125%, 150%…)
         import ctypes
         ctypes.windll.shcore.SetProcessDpiAwareness(1)
     except Exception:  # noqa: BLE001
         pass
+    import atualizacao
+    if getattr(sys, "frozen", False):
+        restaurado = atualizacao.conferir_inicio()
+        if restaurado:
+            os.startfile(restaurado)
+            sys.exit(0)
+    atualizacao.limpar_antigo()
     App().mainloop()

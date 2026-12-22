@@ -281,10 +281,14 @@ def _corrigir_pdf(conf: Conferencia, mudancas, faltantes, total_novo, destino, d
         num = next(o[1] for o in it.origem.values() if o[0] == "pdf")
         y0, y1 = min(r.y0 for r in rects), max(r.y1 for r in rects)
         pg = doc[num]
+        import ocr
+        fill, imagens = ocr.opcoes_redacao(doc)
+        if ocr.eh_escaneado(doc):   # texto está na imagem: cobre a faixa inteira da linha
+            pg.add_redact_annot(pymupdf.Rect(pg.rect.x0, y0 - 1.5, pg.rect.x1, y1 + 1.5), fill=fill)
         for w in pg.get_text("words"):
             if y0 <= (w[1] + w[3]) / 2 <= y1:
-                pg.add_redact_annot(pymupdf.Rect(w[:4]), fill=False)
-        pg.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_NONE, graphics=pymupdf.PDF_REDACT_LINE_ART_NONE)
+                pg.add_redact_annot(pymupdf.Rect(w[:4]), fill=fill)
+        pg.apply_redactions(images=imagens, graphics=pymupdf.PDF_REDACT_LINE_ART_NONE)
         if destacar:
             a = pg.add_text_annot(pymupdf.Point(max(min(r.x0 for r in rects) - 16, 2), y0),
                                   f"Item removido (não consta na referência): {it.codigo} {it.descricao}", icon="Note")
@@ -356,7 +360,7 @@ def _corrigir_xlsx(doc_b: Documento, mudancas, faltantes, destino, destacar, sob
         cel.value = valor
         if destacar:
             cel.fill = PatternFill("solid", fgColor="FFF2A8")
-            cel.comment = Comment(f"Corrigido pelo Comparador. Antes: {antes}", "Comparador PDF")
+            cel.comment = Comment(f"Corrigido pelo GoDocs. Antes: {antes}", "GoDocs")
         n += 1
 
     aba, cols, ultima = _colunas_b(doc_b, "xlsx")
@@ -399,7 +403,7 @@ def _corrigir_xlsx(doc_b: Documento, mudancas, faltantes, destino, destacar, sob
                     cel.fill = verde
             if destacar:
                 destino_ws.cell(r, min(cols.values())).comment = Comment(
-                    "Item incluído pelo Comparador: faltava neste documento.", "Comparador PDF")
+                    "Item incluído pelo GoDocs: faltava neste documento.", "GoDocs")
             if destino_ws is not ws:
                 destino_ws.cell(r, maxc + 1, "Faltava no documento: incluir na tabela principal")
         n += len(faltantes)

@@ -11,7 +11,7 @@ import alocacao_export as ax
 import dois_arquivos
 import entradas
 
-TITULO = "Comparador de PDFs"
+TITULO = "GoDocs"
 CORES = {al.ST_OK: "#d6f5dc", al.ST_AJUSTAR: "#fff1c2", al.ST_SEM_INFO: "#fbd9d9", al.ST_FORA: "#dde7ff"}
 FORMATOS = {"pdf": ("Arquivo PDF", ".pdf"), "docx": ("Documento do Word", ".docx"), "xlsx": ("Planilha do Excel", ".xlsx")}
 
@@ -64,8 +64,7 @@ class PainelAlocacao(ttk.Frame):
         self.btn_gerar.pack(side="left", padx=8)
         self.btn_lido = ttk.Button(botoes, text="Ver o que foi lido", command=self._ver_lido, state="disabled")
         self.btn_lido.pack(side="left")
-        self.progresso = ttk.Progressbar(botoes, mode="indeterminate", length=120)
-        self.progresso.pack(side="right")
+        self.progresso = ttk.Progressbar(botoes, mode="indeterminate", length=120)   # aparece só trabalhando
 
         self.lbl_resumo = ttk.Label(self, text="", font=("Segoe UI", 10, "bold"), padding=(12, 0))
         self.lbl_resumo.pack(fill="x")
@@ -99,9 +98,11 @@ class PainelAlocacao(ttk.Frame):
         for b in (self.btn_gerar, self.btn_lido):
             b.configure(state="normal" if (self.conf and not sim) else "disabled")
         if sim:
+            self.progresso.pack(side="right")
             self.progresso.start(12)
         else:
             self.progresso.stop()
+            self.progresso.pack_forget()
 
     def _rodar(self, msg, trabalho, fim):
         self._ocupado(True, msg)
@@ -191,6 +192,9 @@ class PainelAlocacao(ttk.Frame):
             c = conf.contagem()
             det = (f"{c[al.ST_AJUSTAR]} pessoa(s) ajustada(s); {c[al.ST_SEM_INFO]} do modelo sem dados no arquivo 2 "
                    f"(entram no organizado só com o nome).")
+            import historico
+            historico.registrar("Organizar alocação", [conf.modelo.caminho, conf.doc.caminho], det.split(";")[0],
+                                [dif_real, corr_real], c[al.ST_AJUSTAR])
             dois_arquivos.concluir(dif_real, corr_real, det, (dif, corr))
 
         self._rodar("Gerando os 2 arquivos…", trabalho, fim)

@@ -72,12 +72,17 @@ def _span_em(pagina_dict: dict, ponto: pymupdf.Point) -> dict | None:
 def _aplicar_trocas(pagina: pymupdf.Page, trocas: list[_Troca], destacar: bool) -> None:
     if not trocas:
         return
+    import ocr
+    fill, imagens = ocr.opcoes_redacao(pagina.parent)
     for t in trocas:
         r = pymupdf.Rect(t.rect_apagar)
+        if fill:   # escaneado: o texto antigo está na imagem -> cobre com folga
+            folga = r.height * 0.15
+            pagina.add_redact_annot(pymupdf.Rect(r.x0 - folga, r.y0 - folga, r.x1 + folga, r.y1 + folga), fill=fill)
+            continue
         encolhe = r.height * 0.2  # não atingir linhas vizinhas
-        pagina.add_redact_annot(pymupdf.Rect(r.x0, r.y0 + encolhe, r.x1, r.y1 - encolhe), fill=False)
-    pagina.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_NONE,
-                            graphics=pymupdf.PDF_REDACT_LINE_ART_NONE)
+        pagina.add_redact_annot(pymupdf.Rect(r.x0, r.y0 + encolhe, r.x1, r.y1 - encolhe), fill=fill)
+    pagina.apply_redactions(images=imagens, graphics=pymupdf.PDF_REDACT_LINE_ART_NONE)
     for t in trocas:
         if not t.texto:
             continue
@@ -92,7 +97,7 @@ def _aplicar_trocas(pagina: pymupdf.Page, trocas: list[_Troca], destacar: bool) 
             r = pymupdf.Rect(x, t.origem.y - tam * 0.95, x + larg, t.origem.y + tam * 0.25)
             a = pagina.add_highlight_annot(r)
             a.set_colors(stroke=DESTAQUE)
-            a.set_info(title="Comparador PDF", content="Corrigido")
+            a.set_info(title="GoDocs", content="Corrigido")
             a.update()
 
 
@@ -107,8 +112,10 @@ class _Diff:
 
 
 def _palavras_pagina(pagina: pymupdf.Page) -> list:
-    return [core.Palavra(pagina.number, pymupdf.Rect(x0, y0, x1, y1), t, b, l)
-            for x0, y0, x1, y1, t, b, l, _ in pagina.get_text("words", sort=True)]
+    out = []
+    for x0, y0, x1, y1, t, b, l, _ in pagina.get_text("words", sort=True):
+        out.extend(core.dividir_palavra(pagina.number, pymupdf.Rect(x0, y0, x1, y1), t, b, l))
+    return out
 
 
 def _corrigir_por_referencia(doc: pymupdf.Document, pa: list, pb: list, destacar: bool) -> list[Correcao]:
@@ -120,7 +127,7 @@ def _corrigir_por_referencia(doc: pymupdf.Document, pa: list, pb: list, destacar
     def chave(p: core.Palavra):
         return (p.pagina, p.bloco, p.linha)
 
-    textos_linha: dict[tuple, list[str]] = {}
+    textos_linha: dict[tuple, list] = {}
     palavras_linha: dict[tuple, list[core.Palavra]] = {}
     for p in pb:
         palavras_linha.setdefault(chave(p), []).append(p)
@@ -129,15 +136,15 @@ def _corrigir_por_referencia(doc: pymupdf.Document, pa: list, pb: list, destacar
     for op, i1, i2, j1, j2 in res.opcodes:
         if op == "equal":
             for k in range(i2 - i1):
-                textos_linha.setdefault(chave(pb[j1 + k]), []).append(pa[i1 + k].texto)
+                textos_linha.setdefault(chave(pb[j1 + k]), []).append(pa[i1 + k])
         elif op == "replace":
-            textos_linha.setdefault(chave(pb[j1]), []).extend(p.texto for p in pa[i1:i2])
+            textos_linha.setdefault(chave(pb[j1]), []).extend(pa[i1:i2])
             sujas.update(chave(p) for p in pb[j1:j2])
         elif op == "delete":
             if not pb:
                 continue
             alvo = pb[j1 - 1] if j1 > 0 else pb[j1]
-            textos_linha.setdefault(chave(alvo), []).extend(p.texto for p in pa[i1:i2])
+            textos_linha.setdefault(chave(alvo), []).extend(pa[i1:i2])
             sujas.add(chave(alvo))
         elif op == "insert":
             sujas.update(chave(p) for p in pb[j1:j2])
@@ -148,8 +155,8 @@ def _corrigir_por_referencia(doc: pymupdf.Document, pa: list, pb: list, destacar
     for k in sorted(sujas):
         num = k[0]
         pal = palavras_linha[k]
-        antes = " ".join(p.texto for p in pal)
-        depois = " ".join(textos_linha.get(k, []))
+        antes = core.juntar(pal)
+        depois = core.juntar(textos_linha.get(k, []))
         if antes == depois:
             continue
         pagina = doc[num]

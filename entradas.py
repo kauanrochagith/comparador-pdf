@@ -14,9 +14,9 @@ import tempfile
 
 import pymupdf
 
-EXTENSOES = (".pdf", ".docx", ".xlsx", ".xlsm", ".csv")
-TIPOS_DIALOGO = [("PDF, Word, Excel ou CSV", "*.pdf *.docx *.xlsx *.xlsm *.csv"), ("PDF", "*.pdf"),
-                 ("Word", "*.docx"), ("Excel", "*.xlsx *.xlsm"), ("CSV", "*.csv")]
+EXTENSOES = (".pdf", ".docx", ".xlsx", ".xlsm", ".csv", ".xml")
+TIPOS_DIALOGO = [("PDF, Word, Excel, CSV ou XML da NF-e", "*.pdf *.docx *.xlsx *.xlsm *.csv *.xml"), ("PDF", "*.pdf"),
+                 ("Word", "*.docx"), ("Excel", "*.xlsx *.xlsm"), ("CSV", "*.csv"), ("XML da NF-e", "*.xml")]
 
 _pasta_tmp: str | None = None
 _cache: dict[tuple, str] = {}
@@ -37,7 +37,7 @@ def verificar(caminho: str) -> None:
     if ext == ".xls":
         raise ValueError("Arquivos .xls (Excel antigo) não são suportados. Abra no Excel e salve como .xlsx.")
     if ext not in EXTENSOES:
-        raise ValueError(f"Formato não suportado: {ext or '(sem extensão)'}. Use PDF, Word (.docx), Excel (.xlsx) ou CSV.")
+        raise ValueError(f"Formato não suportado: {ext or '(sem extensão)'}. Use PDF, Word (.docx), Excel (.xlsx), CSV ou XML da NF-e.")
 
 
 # ------------------------------------------------------------------ leitura em ordem (Word)
@@ -165,11 +165,19 @@ def como_pdf(caminho: str) -> str:
     verificar(caminho)
     ext = os.path.splitext(caminho)[1].lower()
     if ext == ".pdf":
-        return caminho
+        import ocr
+        return ocr.garantir_texto(caminho)   # PDF escaneado -> cópia com OCR
     chave = (os.path.abspath(caminho), os.path.getmtime(caminho))
     if chave in _cache and os.path.exists(_cache[chave]):
         return _cache[chave]
-    corpo = _html_docx(caminho) if ext == ".docx" else _html_planilha(caminho)
+    if ext == ".xml":
+        import nfe
+        sub = os.path.join(_tmp(), f"x{len(_cache)}")
+        os.makedirs(sub, exist_ok=True)
+        planilha = nfe.para_xlsx(nfe.ler(caminho), os.path.join(sub, nome_base(caminho) + ".xlsx"))
+        corpo = _html_planilha(planilha)
+    else:
+        corpo = _html_docx(caminho) if ext == ".docx" else _html_planilha(caminho)
     base = os.path.splitext(os.path.basename(caminho))[0]
     sub = os.path.join(_tmp(), str(len(_cache)))
     os.makedirs(sub, exist_ok=True)

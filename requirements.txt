@@ -1,4 +1,17 @@
 PyMuPDF>=1.24
 python-docx>=1.1
 openpyxl>=3.1
+python-pptx>=1.0
+pdf2docx>=0.5
+pywin32>=306
+Pillow>=10
+winrt-runtime
+winrt-Windows.Media.Ocr
+winrt-Windows.Graphics.Imaging
+winrt-Windows.Storage.Streams
+winrt-Windows.Foundation
+winrt-Windows.Foundation.Collections
+winrt-Windows.Globalization
+pyHanko>=0.38      # assinatura digital (certificado A1 / ICP-Brasil)
+cryptography>=42
 pyinstaller>=6.0  # só para gerar o .exe

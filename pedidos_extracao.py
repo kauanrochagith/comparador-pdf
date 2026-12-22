@@ -128,6 +128,10 @@ def classificar_cabecalho(txt: str) -> str | None:
     h = normalizar(txt)
     if not h:
         return None
+    import modelos   # colunas ensinadas para o fornecedor deste documento
+    proprio = modelos.campo_personalizado(h)
+    if proprio:
+        return None if proprio == "ignorar" else proprio
     pal = h.split()
     if any(p in ("cod", "codigo", "sku", "ref", "referencia", "ean", "gtin", "pn", "partnumber") for p in pal) \
             or h.startswith("cod") or "part number" in h:
@@ -457,6 +461,9 @@ def extrair_pdf(caminho: str, metodo: str | None = None) -> Documento:
             d.colunas = {"codigo": "(1ª palavra)", "descricao": "(texto)", "qtd": "(penúltimos números)",
                          "unit": "", "total": "(último número)"}
     d.total_informado, d.total_texto, d.total_origem = _total_documento(linhas)
+    # frase solta lida como item (ex.: "Itens incluídos ... (1 item)"): código sem dígito e sem preço
+    d.itens = [i for i in d.itens
+               if any(ch.isdigit() for ch in (i.codigo or "")) or i.unit is not None or i.total is not None]
     _completar_totais(d)
     if not d.itens:
         d.avisos.append("Nenhum item encontrado. Use 'Ajustar colunas' ou envie a planilha em Excel.")
@@ -576,12 +583,35 @@ def _total_docx(d: Documento) -> None:
             d.total_origem = ("docxp", i, m.group(2))
 
 
-def extrair(caminho: str) -> Documento:
+def extrair(caminho: str, modelo=None) -> Documento:
+    """Lê os itens do arquivo. Se houver um modelo de fornecedor que reconheça o documento, usa os
+    nomes de colunas ensinados nele (modelo=False desliga; modelo=Modelo força um)."""
+    import modelos
+    if modelo is None:
+        modelo = modelos.para_arquivo(caminho)
+    with modelos.usar(modelo or None):
+        d = _extrair(caminho)
+    if modelo:
+        d.avisos.append(f"Modelo de colunas do fornecedor “{modelo.nome}” aplicado.")
+    return d
+
+
+def _extrair(caminho: str) -> Documento:
     import entradas
     entradas.verificar(caminho)
     ext = os.path.splitext(caminho)[1].lower()
     if ext == ".pdf":
-        return extrair_pdf(caminho)
+        import ocr
+        lido = ocr.garantir_texto(caminho)    # PDF escaneado -> cópia com OCR
+        if lido == caminho:
+            return extrair_pdf(caminho)
+        doc = extrair_pdf(lido)
+        doc.caminho_original = caminho
+        doc.avisos.append("PDF escaneado: o texto foi lido por OCR. Confira os valores com atenção.")
+        return doc
+    if ext == ".xml":
+        import nfe
+        return nfe.extrair(caminho)
     if ext == ".docx":
         d = extrair_planilha(caminho)
         if d.itens:

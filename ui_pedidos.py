@@ -11,7 +11,7 @@ import entradas
 import pedidos_conferencia as pc
 import pedidos_extracao as px
 
-TITULO = "Comparador de PDFs"
+TITULO = "GoDocs"
 CORES = {pc.ST_OK: "#d6f5dc", pc.ST_DIV: "#fff1c2", pc.ST_FALTA: "#fbd9d9", pc.ST_SOBRA: "#dde7ff"}
 
 
@@ -21,6 +21,14 @@ def _br(v, casas=2):
 
 def _q(v):
     return "" if v is None else pc._qtd(v)
+
+
+def _detalhes(conf) -> dict | None:
+    try:
+        import painel
+        return painel.detalhes_conferencia(conf)
+    except Exception:  # noqa: BLE001
+        return None
 
 
 class PainelPedidos(ttk.Frame):
@@ -80,8 +88,7 @@ class PainelPedidos(ttk.Frame):
         self.btn_dois.pack(side="left", padx=8)
         self.btn_itens = ttk.Button(botoes, text="Ver itens lidos", command=self._ver_itens, state="disabled")
         self.btn_itens.pack(side="left")
-        self.progresso = ttk.Progressbar(botoes, mode="indeterminate", length=120)
-        self.progresso.pack(side="right")
+        self.progresso = ttk.Progressbar(botoes, mode="indeterminate", length=120)   # aparece só trabalhando
 
         self.lbl_resumo = ttk.Label(self, text="", font=("Segoe UI", 10, "bold"), padding=(12, 0))
         self.lbl_resumo.pack(fill="x")
@@ -121,7 +128,12 @@ class PainelPedidos(ttk.Frame):
         self.btn_conferir.configure(state="disabled" if sim else "normal")
         for b in (self.btn_dois, self.btn_itens):
             b.configure(state=estado_fim)
-        (self.progresso.start if sim else self.progresso.stop)(*((12,) if sim else ()))
+        if sim:
+            self.progresso.pack(side="right")
+            self.progresso.start(12)
+        else:
+            self.progresso.stop()
+            self.progresso.pack_forget()
 
     def _rodar(self, msg, trabalho, ao_terminar) -> None:
         self._ocupado(True, msg)
@@ -206,6 +218,11 @@ class PainelPedidos(ttk.Frame):
                 det += f"\n{c[pc.ST_SOBRA]} item(ns) a mais foram mantidos (veja o arquivo de diferenças)."
             if b.tipo == "pdf" and c[pc.ST_FALTA] and opts["incluir_faltantes"]:
                 det += "\nNo PDF, os itens que faltavam foram incluídos numa página anexa no final."
+            import historico
+            historico.registrar("Conferir pedidos e notas", [orig_a, orig_b],
+                                f"OK {c[pc.ST_OK]} • divergentes {c[pc.ST_DIV]} • faltando {c[pc.ST_FALTA]} • "
+                                f"a mais {c[pc.ST_SOBRA]}", [dif_real, corr_real],
+                                c[pc.ST_DIV] + c[pc.ST_FALTA] + c[pc.ST_SOBRA], _detalhes(conf))
             dois_arquivos.concluir(dif_real, corr_real, det, (dif, corr))
 
         self._rodar("Gerando os 2 arquivos…", trabalho, fim)

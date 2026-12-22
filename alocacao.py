@@ -487,7 +487,8 @@ def ler(caminho: str, conhecidos: list[str] | None = None) -> Leitura:
     entradas.verificar(caminho)
     ext = os.path.splitext(caminho)[1].lower()
     if ext == ".pdf":
-        blocos = blocos_pdf(caminho, conhecidos)
+        import ocr
+        blocos = blocos_pdf(ocr.garantir_texto(caminho), conhecidos)   # escaneado -> OCR
         if not blocos:
             l = Leitura(caminho, [], {}, [])
             l.avisos.append("O PDF não tem texto selecionável (parece escaneado).")

@@ -2,7 +2,9 @@ import sys, os
 sys.path.insert(0, os.getcwd()); sys.argv = ["app"]
 import app
 from tkinter import filedialog, messagebox
+import shutil
 PASTA = os.path.abspath("teste/saida2")
+shutil.rmtree(PASTA, ignore_errors=True); os.makedirs(PASTA)
 filedialog.askdirectory = lambda **k: PASTA
 messagebox.askyesno = lambda *a, **k: False
 w = app.App()
@@ -26,3 +28,4 @@ def prox(i=0):
     seq[i]()
     if i + 1 < len(seq): w.after(6000, prox, i + 1)
 w.after(500, prox); w.mainloop()
+print("arquivos:", sorted(os.listdir(PASTA)))

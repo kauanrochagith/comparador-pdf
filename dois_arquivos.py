@@ -6,7 +6,7 @@ import os
 import tempfile
 from tkinter import filedialog, messagebox
 
-TITULO = "Comparador de PDFs"
+TITULO = "GoDocs"
 
 _SINAIS_BLOQUEIO = ("permission denied", "access is denied", "acesso negado", "permissão negada",
                     "cannot open", "cannot remove", "cannot create", "cannot save", "errno 13", "winerror 5")
@@ -17,7 +17,7 @@ def pasta_alternativa() -> str:
     for raiz in (os.environ.get("LOCALAPPDATA"), tempfile.gettempdir()):
         if not raiz:
             continue
-        p = os.path.join(raiz, "ComparadorPDF", "Saidas")
+        p = os.path.join(raiz, "GoDocs", "Saidas")
         try:
             os.makedirs(p, exist_ok=True)
             return p
@@ -66,7 +66,7 @@ def aviso_bloqueio(pedidos: list[str], reais: list[str]) -> str:
     return ("ATENÇÃO: o Windows/antivírus bloqueou a gravação em\n" + os.path.dirname(desviados[0][0])
             + "\n\nPor isso o(s) arquivo(s) foi(ram) salvo(s) em:\n" + os.path.dirname(desviados[0][1])
             + "\n\nVocê pode copiá-los de lá pelo Explorador de Arquivos. Para salvar direto na pasta "
-              "desejada, peça ao TI para liberar o ComparadorPDF.exe no antivírus (DataGuard).")
+              "desejada, peça ao TI para liberar o GoDocs.exe no antivírus (DataGuard).")
 
 
 def pedir_destinos(base: str, ext_dif: str, ext_corr: str, entradas: list[str],
@@ -115,3 +115,14 @@ def arquivo_pronto(destino_pedido: str, destino_real: str, msg: str) -> None:
             os.startfile(os.path.dirname(destino_real))
     elif messagebox.askyesno(TITULO, f"{msg}\n\nDeseja abrir o arquivo agora?"):
         os.startfile(destino_real)
+
+
+def gravar_pasta(funcao, pasta: str):
+    """Como gravar(), para ferramentas que criam vários arquivos numa pasta. Devolve (pasta_real, resultado)."""
+    try:
+        return pasta, funcao(pasta)
+    except Exception as e:  # noqa: BLE001
+        if not _foi_bloqueio(e):
+            raise
+    alt = pasta_alternativa()
+    return alt, funcao(alt)
